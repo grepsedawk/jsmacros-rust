@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+name: Sync to Modrinth
+
+on:
+  push:
+    branches: [main]
+    paths: [README.md, src/main/resources/assets/jsmacros_rust/icon.png, .github/workflows/modrinth-description.yml]
+  pull_request:
+    paths: [README.md, src/main/resources/assets/jsmacros_rust/icon.png, .github/workflows/modrinth-description.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: rust-modrinth-${{ github.ref }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          persist-credentials: false
+      - name: Validate README, icon, and build Modrinth payload
+        run: |
+          set -euo pipefail
+          icon="src/main/resources/assets/jsmacros_rust/icon.png"
+          test -f "$icon"
+          size=$(wc -c < "$icon")
+          test "$size" -le 262144
+          test "$(head -c 8 "$icon" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a"
+          jq -en --rawfile raw README.md '
+            ($raw | gsub("\r\n"; "\n") | sub("^<p align=\"center\">[\\s\\S]*?</p>\\n+"; "")) as $body |
+            ($body | split("\n\n")) as $parts |
+            ($parts[1] | gsub("\\s+"; " ")) as $summary |
+            if $parts[0] == "# JsMacros Rust"
+               and ($summary | length) >= 3 and ($summary | length) <= 256
+               and ($body | test("<img"; "i") | not)
+               and ($body | test("\\]\\((?!https://|#)") | not)
+            then {
+              title: "JsMacros Rust",
+              description: $summary,
+              body: $body,
+              source_url: "https://github.com/grepsedawk/jsmacros-rust",
+              issues_url: "https://github.com/grepsedawk/jsmacros-rust/issues"
+            }
+            else error("Expected # JsMacros Rust, a 3-256 character summary, and absolute links") end
+          ' > "$RUNNER_TEMP/project.json"
+      - name: Update the Rust companion listing
+        if: github.repository == 'grepsedawk/jsmacros-rust' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !github.event.created
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MODRINTH_TOKEN" ]; then
+            echo 'Skipping Modrinth sync: no MODRINTH_TOKEN configured.'
+            exit 0
+          fi
+          api=https://api.modrinth.com/v2/project
+          options=(--fail-with-body --silent --show-error --user-agent 'jsmacros-rust/modrinth-sync' --header "Authorization: $MODRINTH_TOKEN")
+          id=$(curl "${options[@]}" "$api/jsmacros-rust" | jq -er '
+            select(.slug == "jsmacros-rust" and .project_type == "mod" and .id != "XcnNwheM") |
+            .id | select(test("^[a-zA-Z0-9]+$"))')
+          curl "${options[@]}" --request PATCH --header 'Content-Type: application/json' \
+            --data-binary "@$RUNNER_TEMP/project.json" "$api/$id"
+          curl "${options[@]}" --request PATCH --header 'Content-Type: image/png' \
+            --data-binary "@src/main/resources/assets/jsmacros_rust/icon.png" "$api/$id/icon?ext=png"

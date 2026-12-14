@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "jsmacros_rust",
+  "version": "${version}",
+  "name": "JsMacros Rust",
+  "environment": "client",
+  "license": "MIT",
+  "icon": "assets/jsmacros_rust/icon.png",
+  "entrypoints": {
+    "jsmacros": ["dev.jsmacros.rust.RustExtension"]
+  },
+  "depends": { "jsmacros": ">=2.4.0-0" }
+}

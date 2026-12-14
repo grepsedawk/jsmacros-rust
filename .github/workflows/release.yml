@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+name: Build and publish JsMacros Rust
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tested_digest:
+        description: SHA-256 of the tested jar contents (leave empty to build only)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency: rust-release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: grepsedawk/JsMacros
+          ref: 22335d480dc5ee75566437bfc0ffeea64076bb9f
+          path: host
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+      - name: Build against JsMacros and run the Rust tests
+        run: |
+          mkdir host/rust
+          cp -R src build.gradle.kts host/rust/
+          printf '\ninclude("rust")\n' >> host/settings.gradle.kts
+          host/gradlew -p host --no-daemon :rust:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jsmacros-rust
+          path: host/build/26.4/projects/rust/libs/*.jar
+          if-no-files-found: error
+  publish:
+    if: github.repository == 'grepsedawk/jsmacros-rust' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.tested_digest != ''
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: jsmacros-rust
+          path: release
+      - name: Verify contents against the tested build
+        env:
+          TESTED_DIGEST: ${{ inputs.tested_digest }}
+        run: |
+          unzip -q release/*.jar -d unpacked
+          node .github/modrinth.mjs verify
+      - name: Publish and verify the Modrinth version
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: node .github/modrinth.mjs publish
