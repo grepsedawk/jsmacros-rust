@@ -6,6 +6,8 @@
 
 Write Minecraft macros in Rust with JsMacros 26+ on Fabric. Bind scripts to keys, listen for events, and call the JsMacros API from Rust.
 
+**[Rust docs](https://jsmacros.com/languages/rust/)** · [Examples](https://jsmacros.com/guides/examples/) · [API reference](https://jsmacros.com/api/)
+
 You need [JsMacros 26+](https://modrinth.com/mod/jsmacros-reloaded) 2.4 or later and [Rust](https://rustup.rs/). Put both mod jars in `mods/` and make sure your Minecraft launcher can find `rustc` on its `PATH`.
 
 Save this as `hello.rs` in `config/jsMacros/Macros/`. Press `K`, add a keybind, select `hello.rs`, and close the menu. Press your key in a world to see your position in local chat.
