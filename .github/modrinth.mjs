@@ -78,7 +78,6 @@ async function publish() {
   console.log(`Project ${project.id}: ${project.status}`);
   let published = (await api(`${path}/version`)).find(v => v.version_number === mod.version);
   if (!published) {
-    assert.equal(project.versions.length, 0, 'Check existing project versions before retrying');
     published = await api('version', 'POST', upload({ ...version, project_id: project.id }, filename, bytes));
   }
   const stored = await api(`version/${published.id}`);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use crate::{decode, encode, java::Value};
+use crate::{decode, encode, java::Value, AsValue, FromValue, TypedEvent};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -153,6 +153,18 @@ impl Listener {
     }
 }
 
+struct ListenerGuard(Option<Listener>, Option<Listener>);
+impl Drop for ListenerGuard {
+    fn drop(&mut self) {
+        if let Some(listener) = self.0.take() {
+            listener.off();
+        }
+        if let Some(listener) = self.1.take() {
+            listener.off();
+        }
+    }
+}
+
 pub struct JsMacros;
 impl JsMacros {
     fn register(once: bool, handler: Handler) -> Listener {
@@ -164,51 +176,188 @@ impl JsMacros {
             .insert(id, (handler, once));
         Listener(id)
     }
+
     fn listen(
         event: &str,
         joined: bool,
         once: bool,
-        handler: impl Fn(Value, Value) + Send + Sync + 'static,
+        filterer: Option<&Value>,
+        handler: impl Fn(Value, crate::types::EventContainer) + Send + Sync + 'static,
     ) -> Listener {
         let listener = Self::register(
             once,
             Arc::new(move |mut args| {
-                let context = args.pop().unwrap();
-                handler(args.pop().unwrap(), context);
+                let raw_context = args.pop().unwrap();
+                let raw_event = args.pop().unwrap();
+                let context = crate::types::EventContainer::from_value(
+                    raw_context,
+                    "JsMacros callback context",
+                );
+                handler(raw_event, context);
                 Value::Null
             }),
         );
         let method = if once { "Callback.once" } else { "Callback.on" };
-        if let Err(error) = try_call(
-            method,
-            &[&listener.0.to_string(), event, &joined.to_string()],
-        ) {
+        let id = listener.0.to_string();
+        let joined_str = joined.to_string();
+        let result = match filterer {
+            Some(filter) => {
+                let filter_wire = filter.wire();
+                try_call(method, &[&id, event, &joined_str, &filter_wire])
+            }
+            None => try_call(method, &[&id, event, &joined_str]),
+        };
+        if let Err(error) = result {
             REGISTRY.lock().unwrap().handlers.remove(&listener.0);
             panic!("{method}: {error}");
         }
         listener
     }
-    pub fn on(event: &str, handler: impl Fn(Value, Value) + Send + Sync + 'static) -> Listener {
-        Self::listen(event, false, false, handler)
+
+    pub fn on(
+        event: &str,
+        handler: impl Fn(Value, crate::types::EventContainer) + Send + Sync + 'static,
+    ) -> Listener {
+        Self::listen(event, false, false, None, handler)
     }
-    pub fn once(event: &str, handler: impl Fn(Value, Value) + Send + Sync + 'static) -> Listener {
-        Self::listen(event, false, true, handler)
+
+    pub fn once(
+        event: &str,
+        handler: impl Fn(Value, crate::types::EventContainer) + Send + Sync + 'static,
+    ) -> Listener {
+        Self::listen(event, false, true, None, handler)
     }
+
     pub fn on_joined(
         event: &str,
-        handler: impl Fn(Value, Value) + Send + Sync + 'static,
+        handler: impl Fn(Value, crate::types::EventContainer) + Send + Sync + 'static,
     ) -> Listener {
-        Self::listen(event, true, false, handler)
+        Self::listen(event, true, false, None, handler)
     }
+
     pub fn once_joined(
         event: &str,
-        handler: impl Fn(Value, Value) + Send + Sync + 'static,
+        handler: impl Fn(Value, crate::types::EventContainer) + Send + Sync + 'static,
     ) -> Listener {
-        Self::listen(event, true, true, handler)
+        Self::listen(event, true, true, None, handler)
     }
+
+    pub fn on_event<E: TypedEvent>(
+        handler: impl Fn(E, crate::types::EventContainer) + Send + Sync + 'static,
+    ) -> Listener {
+        Self::listen(E::NAME, false, false, None, move |raw, ctx| {
+            handler(E::from_value(raw, E::NAME), ctx);
+        })
+    }
+
+    pub fn once_event<E: TypedEvent>(
+        handler: impl Fn(E, crate::types::EventContainer) + Send + Sync + 'static,
+    ) -> Listener {
+        Self::listen(E::NAME, false, true, None, move |raw, ctx| {
+            handler(E::from_value(raw, E::NAME), ctx);
+        })
+    }
+
+    pub fn on_event_joined<E: TypedEvent>(
+        handler: impl Fn(E, crate::types::EventContainer) + Send + Sync + 'static,
+    ) -> Listener {
+        Self::listen(E::NAME, true, false, None, move |raw, ctx| {
+            handler(E::from_value(raw, E::NAME), ctx);
+        })
+    }
+
+    pub fn once_event_joined<E: TypedEvent>(
+        handler: impl Fn(E, crate::types::EventContainer) + Send + Sync + 'static,
+    ) -> Listener {
+        Self::listen(E::NAME, true, true, None, move |raw, ctx| {
+            handler(E::from_value(raw, E::NAME), ctx);
+        })
+    }
+
+    pub fn on_filtered<E: TypedEvent>(
+        filter: impl Into<crate::types::EventFilterer>,
+        joined: bool,
+        handler: impl Fn(E, crate::types::EventContainer) + Send + Sync + 'static,
+    ) -> Listener {
+        let filter: crate::types::EventFilterer = filter.into();
+        Self::listen(
+            E::NAME,
+            joined,
+            false,
+            Some(filter.as_value()),
+            move |raw, ctx| {
+                handler(E::from_value(raw, E::NAME), ctx);
+            },
+        )
+    }
+
+    pub fn wait_for<E: TypedEvent>() -> (E, crate::types::EventContainer) {
+        Self::wait_for_impl::<E>(false)
+    }
+
+    pub fn wait_for_joined<E: TypedEvent>() -> (E, crate::types::EventContainer) {
+        Self::wait_for_impl::<E>(true)
+    }
+
+    fn wait_for_impl<E: TypedEvent>(joined: bool) -> (E, crate::types::EventContainer) {
+        let result = crate::Java::root("JsMacros").call_exact(
+            "waitForEvent",
+            "java.lang.String,boolean",
+            &[E::NAME.into(), joined.into()],
+        );
+        let ev = E::from_value(result.get("event"), "JsMacros::wait_for");
+        let ctx = crate::types::EventContainer::from_value(
+            result.get("context"),
+            "JsMacros::wait_for",
+        );
+        (ev, ctx)
+    }
+
+    pub fn wait_for_matching<E: TypedEvent>(
+        filter: impl Fn(E) -> bool + Send + Sync + 'static,
+        run_before: impl Fn() + Send + Sync + 'static,
+    ) -> (E, crate::types::EventContainer) {
+        Self::wait_for_matching_impl(false, filter, run_before)
+    }
+
+    pub fn wait_for_matching_joined<E: TypedEvent>(
+        filter: impl Fn(E) -> bool + Send + Sync + 'static,
+        run_before: impl Fn() + Send + Sync + 'static,
+    ) -> (E, crate::types::EventContainer) {
+        Self::wait_for_matching_impl(true, filter, run_before)
+    }
+
+    fn wait_for_matching_impl<E: TypedEvent>(
+        joined: bool,
+        filter: impl Fn(E) -> bool + Send + Sync + 'static,
+        run_before: impl Fn() + Send + Sync + 'static,
+    ) -> (E, crate::types::EventContainer) {
+        let (filter_cb, filter_listener) = Self::wrap(move |mut args| {
+            let raw = args.drain(..).next().unwrap_or(Value::Null);
+            Value::Bool(filter(E::from_value(raw, "JsMacros::wait_for_matching")))
+        });
+        let (before_cb, before_listener) = Self::wrap(move |_| {
+            run_before();
+            Value::Null
+        });
+        let _guard = ListenerGuard(Some(filter_listener), Some(before_listener));
+        let result = crate::Java::root("JsMacros").call_exact(
+            "waitForEvent",
+            "java.lang.String,boolean,xyz.wagyourtail.jsmacros.core.MethodWrapper,xyz.wagyourtail.jsmacros.core.MethodWrapper",
+            &[E::NAME.into(), joined.into(), filter_cb, before_cb],
+        );
+        let ev = E::from_value(result.get("event"), "JsMacros::wait_for_matching");
+        let ctx = crate::types::EventContainer::from_value(
+            result.get("context"),
+            "JsMacros::wait_for_matching",
+        );
+        (ev, ctx)
+    }
+
     pub fn off(listener: Listener) {
         listener.off();
     }
+
     pub fn wrap(
         handler: impl Fn(Vec<Value>) -> Value + Send + Sync + 'static,
     ) -> (Value, Listener) {
@@ -216,6 +365,11 @@ impl JsMacros {
         let wrapper = crate::required("Callback.wrap", &[&listener.0.to_string()]);
         (Value::from_wire(&wrapper).unwrap(), listener)
     }
+
+    pub fn callback(handler: impl Fn(Vec<Value>) -> Value + Send + Sync + 'static) -> Value {
+        Self::wrap(handler).0
+    }
+
     pub fn run() {
         assert_eq!(
             CHANNEL.get(),

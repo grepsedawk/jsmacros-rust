@@ -2,7 +2,10 @@
 package dev.jsmacros.rust;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.function.Consumer;
+import xyz.wagyourtail.jsmacros.client.api.library.impl.FChat;
 import xyz.wagyourtail.jsmacros.core.library.impl.FJsMacros;
 import xyz.wagyourtail.jsmacros.core.Core;
 import xyz.wagyourtail.jsmacros.core.config.ScriptTrigger;
@@ -41,7 +44,15 @@ final class RustLanguage extends BaseLanguage<Void, BaseScriptContext<Void>> {
         roots.put("context", ctx);
         roots.put("file", file);
         var java = new JavaAccess(roots);
-        var api = new RustApi(libraries);
+        var chat = (FChat) libraries.get("Chat");
+        Consumer<String> log = line -> {
+            if (chat == null) return;
+            try {
+                chat.log(line);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
         class Session implements RustBridge.Api, AutoCloseable {
             private RustCallbacks callbacks;
             private boolean closed;
@@ -65,7 +76,7 @@ final class RustLanguage extends BaseLanguage<Void, BaseScriptContext<Void>> {
             @Override
             public String call(String method, String[] args) throws Exception {
                 if (method.startsWith("Callback.")) return callbacks.call(method, args);
-                if (!method.startsWith("Java.")) return api.call(method, args);
+                if (!method.startsWith("Java.")) throw new IllegalArgumentException("Unknown RPC method: " + method);
                 if (method.equals("Java.call") && args.length >= 2 && (args[1].equals("on") || args[1].equals("once"))
                         && java.decode(args[0]) instanceof FJsMacros) {
                     synchronized (ctx.getCtx()) {
@@ -90,8 +101,12 @@ final class RustLanguage extends BaseLanguage<Void, BaseScriptContext<Void>> {
             case EventCustom custom -> custom.eventName;
             default -> event.getEventName();
         };
+        Path rustRoot = runner.config.configFolder.toPath().resolve("rust");
+        Path macroFolder = runner.config.macroFolder.toPath();
+        Path sdkDir = RustWorkspace.syncSdk(rustRoot);
+        RustWorkspace.syncRustProject(sdkDir, macroFolder);
         try (var session = new Session()) {
-            RustRunner.run(file == null ? null : file.toPath(), script, name, api::log, session);
+            RustRunner.run(file == null ? null : file.toPath(), script, name, log, session, rustRoot, macroFolder);
         }
     }
 }

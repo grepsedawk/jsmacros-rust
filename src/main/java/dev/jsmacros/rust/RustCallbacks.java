@@ -2,6 +2,7 @@
 package dev.jsmacros.rust;
 
 import xyz.wagyourtail.jsmacros.core.event.BaseEvent;
+import xyz.wagyourtail.jsmacros.core.event.EventFilterer;
 import xyz.wagyourtail.jsmacros.core.event.IEventListener;
 import xyz.wagyourtail.jsmacros.core.language.BaseScriptContext;
 import xyz.wagyourtail.jsmacros.core.language.EventContainer;
@@ -36,7 +37,12 @@ public final class RustCallbacks implements AutoCloseable {
                     yield java.encode(new RustMethodWrapper<>(context, java, bridge, Long.parseLong(args[0])));
                 }
                 case "Callback.on", "Callback.once" -> {
-                    requireArity(method, args, 3);
+                    boolean once = method.equals("Callback.once");
+                    if (once) {
+                        requireArity(method, args, 3);
+                    } else if (args.length != 3 && args.length != 4) {
+                        throw new IllegalArgumentException(method + " requires 3 or 4 arguments");
+                    }
                     long callbackId = Long.parseLong(args[0]);
                     if (!args[2].equals("true") && !args[2].equals("false")) {
                         throw new IllegalArgumentException("Joined must be true or false");
@@ -44,7 +50,6 @@ public final class RustCallbacks implements AutoCloseable {
                     if (listeners.containsKey(callbackId)) {
                         throw new IllegalArgumentException("Callback already registered: " + callbackId);
                     }
-                    boolean once = method.equals("Callback.once");
                     Registration registration = new Registration();
                     RustMethodWrapper<BaseEvent, EventContainer<?>> wrapper =
                         new RustMethodWrapper<>(context, java, bridge, callbackId) {
@@ -60,9 +65,12 @@ public final class RustCallbacks implements AutoCloseable {
                             }
                         };
                     boolean joined = Boolean.parseBoolean(args[2]);
+                    EventFilterer filterer = args.length == 4 ? (EventFilterer) java.decode(args[3]) : null;
                     registration.listener = once
                         ? macros.once(args[1], joined, wrapper)
-                        : macros.on(args[1], joined, wrapper);
+                        : (filterer != null
+                            ? macros.on(args[1], filterer, joined, wrapper)
+                            : macros.on(args[1], joined, wrapper));
                     listeners.put(callbackId, registration);
                     yield null;
                 }

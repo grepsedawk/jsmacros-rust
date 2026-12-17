@@ -74,12 +74,12 @@ public class RustMethodWrapper<T, U> extends MethodWrapper<T, U, Object, BaseScr
 
     @Override
     public boolean test(T value) {
-        return (Boolean) invoke(value);
+        return Boolean.TRUE.equals(invoke(value));
     }
 
     @Override
     public boolean test(T first, U second) {
-        return (Boolean) invoke(first, second);
+        return Boolean.TRUE.equals(invoke(first, second));
     }
 
     @Override

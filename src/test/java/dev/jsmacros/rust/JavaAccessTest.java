@@ -3,9 +3,11 @@ package dev.jsmacros.rust;
 
 import java.io.IOException;
 import java.lang.reflect.Array;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -251,5 +253,76 @@ class JavaAccessTest {
         assertThrows(IllegalArgumentException.class, () -> java.call("Java.unknown", new String[]{}));
         assertThrows(ClassNotFoundException.class, () -> java.call("Java.class", new String[]{"missing.Type"}));
         assertThrows(NoSuchMethodException.class, () -> invoke("overload", "int", "n"));
+    }
+
+    public static class CollectionReceiver {
+        public String joinArray(String[] items) {
+            return String.join(",", items);
+        }
+
+        public String joinSet(java.util.Set<String> items) {
+            var sorted = new ArrayList<>(items);
+            Collections.sort(sorted);
+            return String.join(",", sorted);
+        }
+    }
+
+    @Test
+    void supportsBulkListsMapsBytesIndexingInstanceofAndCollectionConversion() throws Exception {
+        var receiver = new CollectionReceiver();
+        var access = new JavaAccess(Map.of("Receiver", receiver));
+
+        String list = access.call("Java.list", new String[]{"sa", "sb"});
+        assertEquals("btrue", access.call("Java.instanceof", new String[]{list, List.class.getName()}));
+        assertEquals("bfalse", access.call("Java.instanceof", new String[]{list, Map.class.getName()}));
+        assertEquals("bfalse", access.call("Java.instanceof", new String[]{"n", List.class.getName()}));
+        assertThrows(ClassNotFoundException.class,
+                () -> access.call("Java.instanceof", new String[]{list, "missing.Type"}));
+
+        assertEquals("sb", access.call("Java.index", new String[]{list, "i1"}));
+        assertEquals("n", access.call("Java.setIndex", new String[]{list, "i1", "sc"}));
+        String encodedList = access.call("Java.toList", new String[]{list});
+        assertEquals("s" + hex("a") + "\n" + hex("c"), encodedList);
+
+        String set = access.call("Java.setOf", new String[]{"sx", "sy", "sx"});
+        assertEquals("s" + hex("x") + "\n" + hex("y"), access.call("Java.toList", new String[]{set}));
+
+        String stream = access.encode(List.of("u", "v").stream());
+        assertEquals("s" + hex("u") + "\n" + hex("v"), access.call("Java.toList", new String[]{stream}));
+        assertEquals("s" + hex("a") + "\n" + hex("b"),
+                access.call("Java.toList", new String[]{access.encode(List.of("a", "b").iterator())}));
+
+        String map = access.call("Java.map", new String[]{"sk1", "i10", "sk2", "i20"});
+        assertEquals("i10", access.call("Java.index", new String[]{map, "sk1"}));
+        assertEquals("n", access.call("Java.setIndex", new String[]{map, "sk2", "i25"}));
+        assertEquals("s" + hex("k1") + "\t" + hexInt(10) + "\n" + hex("k2") + "\t" + hexInt(25),
+                access.call("Java.toMap", new String[]{map}));
+        assertThrows(IllegalArgumentException.class, () -> access.call("Java.map", new String[]{"sk1"}));
+
+        String bytes = access.call("Java.bytes", new String[]{"00ff2a"});
+        assertArrayEquals(new byte[]{0, (byte) 0xff, 42}, (byte[]) access.decode(bytes));
+        assertEquals("s00ff2a", access.call("Java.toBytes", new String[]{bytes}));
+        String emptyBytes = access.call("Java.bytes", new String[]{""});
+        assertEquals("s", access.call("Java.toBytes", new String[]{emptyBytes}));
+        assertEquals("n", access.call("Java.toBytes", new String[]{"n"}));
+
+        String intArray = access.call("Java.array", new String[]{"int", "i4", "i5"});
+        assertEquals("i5", access.call("Java.index", new String[]{intArray, "i1"}));
+        assertEquals("n", access.call("Java.setIndex", new String[]{intArray, "i1", "i9"}));
+        assertEquals("s" + hexInt(4) + "\n" + hexInt(9), access.call("Java.toList", new String[]{intArray}));
+
+        String recv = access.encode(receiver);
+        assertEquals("sa,c", access.call("Java.call",
+                new String[]{recv, "joinArray", "java.lang.String[]", list}));
+        assertEquals("sa,c", access.call("Java.call",
+                new String[]{recv, "joinSet", "java.util.Set", list}));
+    }
+
+    private static String hex(String value) {
+        return HexFormat.of().formatHex(("s" + value).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String hexInt(int value) {
+        return HexFormat.of().formatHex(("i" + value).getBytes(StandardCharsets.UTF_8));
     }
 }

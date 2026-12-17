@@ -54,19 +54,19 @@ public class RustCallbacksTest {
     @Test
     void onceReceivesLiveEventAndMakesNestedCalls() throws Exception {
         start("""
-                let event = Java::root("event");
+                let ev = Java::root("event");
                 assert!(Java::roots().contains(&"Time".to_string()));
-                assert!(jsmacros::api::Time::time().as_i64().unwrap() > 0);
+                assert!(Time::time() > 0);
                 assert!(Java::root("file").is_null());
-                JsMacros::once("FromRust", |event, ctx| {
-                    assert_eq!(event.get("eventName").as_str(), Some("FromRust"));
-                    assert!(!ctx.call("getCtx", &[]).is_null());
-                    let value = event.call("getInt", &["answer".into()]);
-                    assert!(Java::root("JsMacros").try_call("assertEvent", &[event, "Wrong".into()]).is_err());
-                    jsmacros::api::GlobalVars::put_int("answer", value);
+                JsMacros::once("FromRust", |fired, ctx| {
+                    assert_eq!(fired.get("eventName").as_str(), Some("FromRust"));
+                    assert!(!ctx.call("getCtx", ()).is_null());
+                    let value = fired.call("getInt", ("answer",));
+                    assert!(Java::root("JsMacros").try_call("assertEvent", (fired, "Wrong")).is_err());
+                    GlobalVars::put_int("answer", value.as_i64().unwrap() as i32);
                 });
-                event.call("putInt", &["answer".into(), 42.into()]);
-                event.call("trigger", &[]);
+                ev.call("putInt", ("answer", 42));
+                ev.call("trigger", ());
                 JsMacros::run();
                 """);
         done.get();
@@ -81,11 +81,11 @@ public class RustCallbacksTest {
                     std::thread::spawn(|| GlobalVars::put_string("nested", "yes")).join().unwrap();
                     args[0].clone()
                 });
-                let (outer, b) = JsMacros::wrap(move |args| inner.call("apply", &args));
+                let (outer, b) = JsMacros::wrap(move |args| inner.call("apply", args));
                 let original = Java::root("event");
-                let returned = outer.call("apply", &[original]);
-                returned.call("putString", &["k".into(), "v".into()]);
-                assert_eq!(Java::root("event").call("getString", &["k".into()]).as_str(), Some("v"));
+                let returned = outer.call("apply", (original,));
+                returned.call("putString", ("k", "v"));
+                assert_eq!(Java::root("event").call("getString", ("k",)).as_str(), Some("v"));
                 a.off();
                 b.off();
                 JsMacros::run();
@@ -97,9 +97,9 @@ public class RustCallbacksTest {
     @Test
     void joinedCallbackMutatesAndCancelsBeforeTriggerReturns() throws Exception {
         var script = start("""
-                JsMacros::once_joined("Probe", |event, _| {
-                    event.set("count", 17);
-                    event.call("cancel", &[]);
+                JsMacros::once_joined("Probe", |ev, _| {
+                    ev.set("count", 17);
+                    ev.call("cancel", ());
                 });
                 GlobalVars::put_boolean("ready", true);
                 JsMacros::run();
@@ -141,7 +141,7 @@ public class RustCallbacksTest {
     void concurrentSnapshotsOnlyRunOnce() throws Exception {
         var script = start("""
                 JsMacros::once("Probe", |_, _| {
-                    jsmacros::api::GlobalVars::increment_and_get_int("hits");
+                    GlobalVars::increment_and_get_int("hits");
                     while GlobalVars::get_boolean("release") != Some(true) {
                         std::thread::sleep(std::time::Duration::from_millis(5));
                     }
@@ -170,7 +170,7 @@ public class RustCallbacksTest {
     void processExitInterruptsPendingWait() throws Exception {
         var script = start("""
                 JsMacros::once("Probe", |_, _| std::process::exit(17));
-                jsmacros::api::JsMacros::wait_for_event("FromRust");
+                JsMacros::wait_for_event("FromRust");
                 """);
         try {
             while (core.eventRegistry.getListeners("FromRust").isEmpty()) {

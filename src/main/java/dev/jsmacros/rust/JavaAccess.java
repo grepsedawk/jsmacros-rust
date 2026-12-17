@@ -9,17 +9,25 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.BaseStream;
 
 public final class JavaAccess {
+    private static final HexFormat HEX = HexFormat.of();
     private final Map<String, ?> roots;
     private final ConcurrentHashMap<Long, Object> handles = new ConcurrentHashMap<>();
     private final AtomicLong nextHandle = new AtomicLong();
@@ -162,9 +170,134 @@ public final class JavaAccess {
                 for (String arg : args) release(Long.parseLong(arg));
                 result = null;
             }
+            case "Java.instanceof" -> {
+                arity(method, args, 2, false);
+                Object target = decode(args[0]);
+                result = target != null && type(args[1]).isInstance(target);
+            }
+            case "Java.toList" -> {
+                arity(method, args, 1, false);
+                Object target = decode(args[0]);
+                if (target == null) {
+                    result = null;
+                } else {
+                    List<String> lines = new ArrayList<>();
+                    if (target.getClass().isArray()) {
+                        int length = Array.getLength(target);
+                        for (int i = 0; i < length; i++) {
+                            lines.add(hexWire(Array.get(target, i)));
+                        }
+                    } else if (target instanceof Iterable<?> iterable) {
+                        for (Object element : iterable) {
+                            lines.add(hexWire(element));
+                        }
+                    } else if (target instanceof Iterator<?> iterator) {
+                        while (iterator.hasNext()) {
+                            lines.add(hexWire(iterator.next()));
+                        }
+                    } else if (target instanceof BaseStream<?, ?> stream) {
+                        Iterator<?> iterator = stream.iterator();
+                        while (iterator.hasNext()) {
+                            lines.add(hexWire(iterator.next()));
+                        }
+                    } else {
+                        throw new IllegalArgumentException("Cannot convert " + target.getClass().getTypeName() + " to list");
+                    }
+                    result = String.join("\n", lines);
+                }
+            }
+            case "Java.toMap" -> {
+                arity(method, args, 1, false);
+                Object target = decode(args[0]);
+                if (target == null) {
+                    result = null;
+                } else if (target instanceof Map<?, ?> map) {
+                    List<String> lines = new ArrayList<>(map.size());
+                    for (Map.Entry<?, ?> entry : map.entrySet()) {
+                        lines.add(hexWire(entry.getKey()) + "\t" + hexWire(entry.getValue()));
+                    }
+                    result = String.join("\n", lines);
+                } else {
+                    throw new IllegalArgumentException("Cannot convert " + target.getClass().getTypeName() + " to map");
+                }
+            }
+            case "Java.list" -> {
+                List<Object> list = new ArrayList<>(args.length);
+                for (String arg : args) list.add(decode(arg));
+                result = list;
+            }
+            case "Java.setOf" -> {
+                Set<Object> set = new LinkedHashSet<>(args.length);
+                for (String arg : args) set.add(decode(arg));
+                result = set;
+            }
+            case "Java.map" -> {
+                if (args.length % 2 != 0) {
+                    throw new IllegalArgumentException("Java.map expects an even number of arguments");
+                }
+                Map<Object, Object> map = new LinkedHashMap<>(args.length / 2);
+                for (int i = 0; i < args.length; i += 2) {
+                    map.put(decode(args[i]), decode(args[i + 1]));
+                }
+                result = map;
+            }
+            case "Java.bytes" -> {
+                arity(method, args, 1, false);
+                result = HEX.parseHex(args[0]);
+            }
+            case "Java.toBytes" -> {
+                arity(method, args, 1, false);
+                Object target = decode(args[0]);
+                if (target == null) {
+                    result = null;
+                } else if (target instanceof byte[] bytes) {
+                    result = HEX.formatHex(bytes);
+                } else {
+                    throw new IllegalArgumentException("Expected byte[], got " + target.getClass().getTypeName());
+                }
+            }
+            case "Java.index" -> {
+                arity(method, args, 2, false);
+                Object receiver = Objects.requireNonNull(decode(args[0]), "receiver");
+                Object key = decode(args[1]);
+                if (receiver.getClass().isArray()) {
+                    result = Array.get(receiver, ((Number) convert(key, int.class).value()).intValue());
+                } else if (receiver instanceof List<?> list) {
+                    result = list.get(((Number) convert(key, int.class).value()).intValue());
+                } else if (receiver instanceof Map<?, ?> map) {
+                    result = map.get(key);
+                } else {
+                    throw new IllegalArgumentException("Cannot index " + receiver.getClass().getTypeName());
+                }
+            }
+            case "Java.setIndex" -> {
+                arity(method, args, 3, false);
+                Object receiver = Objects.requireNonNull(decode(args[0]), "receiver");
+                Object key = decode(args[1]);
+                Object val = decode(args[2]);
+                if (receiver.getClass().isArray()) {
+                    int idx = ((Number) convert(key, int.class).value()).intValue();
+                    Array.set(receiver, idx, convert(val, receiver.getClass().getComponentType()).value());
+                } else if (receiver instanceof List<?> list) {
+                    @SuppressWarnings("unchecked")
+                    List<Object> mutable = (List<Object>) list;
+                    mutable.set(((Number) convert(key, int.class).value()).intValue(), val);
+                } else if (receiver instanceof Map<?, ?> map) {
+                    @SuppressWarnings("unchecked")
+                    Map<Object, Object> mutable = (Map<Object, Object>) map;
+                    mutable.put(key, val);
+                } else {
+                    throw new IllegalArgumentException("Cannot index-assign " + receiver.getClass().getTypeName());
+                }
+                result = null;
+            }
             default -> throw new IllegalArgumentException("Unknown Java operation: " + method);
         }
         return encode(result);
+    }
+
+    private String hexWire(Object value) {
+        return HEX.formatHex(encode(value).getBytes(StandardCharsets.UTF_8));
     }
 
     private static void arity(String method, String[] args, int count, boolean minimum) {
@@ -325,6 +458,30 @@ public final class JavaAccess {
         }
         if (box == value.getClass()) return new Conversion(value, target.isPrimitive() ? 1 : 0);
         if (box.isInstance(value)) return new Conversion(value, 10);
+        if (target == Set.class && value instanceof Collection<?> coll && !(value instanceof Set<?>)) {
+            return new Conversion(new LinkedHashSet<>(coll), 15);
+        }
+        if ((target == List.class || target == Collection.class || target == Iterable.class)
+                && value.getClass().isArray()) {
+            int length = Array.getLength(value);
+            List<Object> list = new ArrayList<>(length);
+            for (int i = 0; i < length; i++) {
+                list.add(Array.get(value, i));
+            }
+            return new Conversion(list, 15);
+        }
+        if (target.isArray() && value instanceof Collection<?> coll) {
+            Class<?> component = target.getComponentType();
+            Object array = Array.newInstance(component, coll.size());
+            int cost = 15;
+            int i = 0;
+            for (Object element : coll) {
+                Conversion converted = convert(element, component);
+                Array.set(array, i++, converted.value());
+                cost += converted.cost();
+            }
+            return new Conversion(array, cost);
+        }
         if (box == Character.class && value instanceof String s && s.length() == 1) {
             return new Conversion(s.charAt(0), 30);
         }

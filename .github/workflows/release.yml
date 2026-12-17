@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: grepsedawk/JsMacros
-          ref: 22335d480dc5ee75566437bfc0ffeea64076bb9f
+          ref: 30af1da411e2b3e0cd5f74ae86f57161be4220de
           path: host
           persist-credentials: false
       - uses: actions/setup-java@v4

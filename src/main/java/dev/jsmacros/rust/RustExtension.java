@@ -2,6 +2,7 @@
 package dev.jsmacros.rust;
 
 import java.io.File;
+import java.nio.file.Path;
 import xyz.wagyourtail.jsmacros.core.Core;
 import xyz.wagyourtail.jsmacros.core.extensions.LanguageExtension;
 import xyz.wagyourtail.jsmacros.core.language.BaseLanguage;
@@ -16,7 +17,18 @@ public final class RustExtension implements LanguageExtension {
     }
 
     @Override
-    public void init(Core<?, ?> runner) {}
+    public void init(Core<?, ?> runner) {
+        Path rustRoot = runner.config.configFolder.toPath().resolve("rust");
+        Path macroFolder = runner.config.macroFolder.toPath();
+        Thread.ofVirtual().name("jsmacros-rust-warmup").start(() -> {
+            try {
+                Path sdkDir = RustWorkspace.syncSdk(rustRoot);
+                RustWorkspace.syncRustProject(sdkDir, macroFolder);
+                RustRunner.ensureCachedSdkRlib(rustRoot);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
 
     @Override
     public int getPriority() {

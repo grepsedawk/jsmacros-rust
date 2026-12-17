@@ -2,7 +2,7 @@
 plugins { java }
 
 base { archivesName.set("jsmacros-rust") }
-version = "0.1.0"
+version = "0.2.0"
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(libs.versions.java.get().toInt()))
 repositories { mavenCentral() }
 
@@ -27,14 +27,14 @@ val generator by sourceSets.creating {
     compileClasspath += libraryClasses
     runtimeClasspath += libraryClasses + rootProject.sourceSets["client"].compileClasspath + rootProject.sourceSets["core"].runtimeClasspath
 }
-val generatedApi = layout.buildDirectory.file("generated/rust/api.rs")
+val generatedRust = layout.buildDirectory.dir("generated/rust")
 val generateRustApi by tasks.registering(JavaExec::class) {
     classpath = generator.runtimeClasspath
     mainClass.set("dev.jsmacros.rust.GenerateApi")
     javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
-    args(generatedApi.get().asFile.absolutePath)
+    args(generatedRust.get().file("sdk/src/api.rs").asFile.absolutePath)
     args(libraryClasses.files.map { it.absolutePath })
-    outputs.file(generatedApi)
+    outputs.dir(generatedRust)
 }
 
 tasks.processResources { from(generateRustApi) }
