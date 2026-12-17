@@ -33,7 +33,7 @@ jobs:
           jq -en --rawfile raw README.md '
             ($raw | gsub("\r\n"; "\n") | sub("^<p align=\"center\">[\\s\\S]*?</p>\\n+"; "")) as $body |
             ($body | split("\n\n")) as $parts |
-            ($parts[1] | gsub("\\s+"; " ")) as $summary |
+            ($parts[1] | gsub("`"; "") | gsub("\\s+"; " ")) as $summary |
             if $parts[0] == "# JsMacros Rust"
                and ($summary | length) >= 3 and ($summary | length) <= 256
                and ($body | test("<img"; "i") | not)

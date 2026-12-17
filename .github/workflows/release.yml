@@ -42,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: jsmacros-rust
-          path: host/build/26.4/projects/rust/libs/*.jar
+          path: host/rust/build/libs/*.jar
           if-no-files-found: error
   publish:
     if: github.repository == 'grepsedawk/jsmacros-rust' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.tested_digest != ''

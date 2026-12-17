@@ -54,7 +54,7 @@ async function publish() {
   const sha512 = createHash('sha512').update(bytes).digest('hex');
   const body = readFileSync('README.md', 'utf8').replace(/\r\n/g, '\n').replace(/^<p align="center">[\s\S]*?<\/p>\n+/, '');
   assert(body.startsWith('# JsMacros Rust\n\n'));
-  const description = body.split(/\r?\n\r?\n/)[1].replace(/\s+/g, ' ');
+  const description = body.split(/\r?\n\r?\n/)[1].replace(/`/g, '').replace(/\s+/g, ' ');
   assert(description.length >= 3 && description.length <= 255);
   const version = {
     version_number: mod.version, name: `${mod.name} ${mod.version}`, version_type: 'release',
