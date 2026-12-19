@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 const slug = 'jsmacros-rust';
 const source = `https://github.com/grepsedawk/${slug}`;
 const host = 'XcnNwheM';
-const gameVersions = ['26.1', '26.1.1', '26.1.2', '26.2', '26.3', '26.4'];
+const gameVersions = ['26.1', '26.1.1', '26.1.2', '26.2', '26.3', '26.4', '26.4.1'];
 
 function digest(dir) {
   const hash = createHash('sha256');

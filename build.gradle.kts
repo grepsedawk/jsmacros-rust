@@ -2,7 +2,7 @@
 plugins { java }
 
 base { archivesName.set("jsmacros-rust") }
-version = "0.2.0"
+version = "0.2.1"
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(libs.versions.java.get().toInt()))
 repositories { mavenCentral() }
 
