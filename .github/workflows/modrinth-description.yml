@@ -43,7 +43,8 @@ jobs:
               description: $summary,
               body: $body,
               source_url: "https://github.com/grepsedawk/jsmacros-rust",
-              issues_url: "https://github.com/grepsedawk/jsmacros-rust/issues"
+              issues_url: "https://github.com/grepsedawk/jsmacros-rust/issues",
+              wiki_url: "https://jsmacros.com/languages/rust/"
             }
             else error("Expected # JsMacros Rust, a 3-256 character summary, and absolute links") end
           ' > "$RUNNER_TEMP/project.json"

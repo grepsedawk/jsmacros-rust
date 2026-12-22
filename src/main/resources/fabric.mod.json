@@ -5,6 +5,11 @@
   "name": "JsMacros Rust",
   "environment": "client",
   "license": "MIT",
+  "contact": {
+    "homepage": "https://jsmacros.com/languages/rust/",
+    "sources": "https://github.com/grepsedawk/jsmacros-rust",
+    "issues": "https://github.com/grepsedawk/jsmacros-rust/issues"
+  },
   "icon": "assets/jsmacros_rust/icon.png",
   "entrypoints": {
     "jsmacros": ["dev.jsmacros.rust.RustExtension"]
