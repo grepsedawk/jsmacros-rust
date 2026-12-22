@@ -6,7 +6,7 @@
 
 Write Minecraft macros in Rust with JsMacros 26+ on Fabric. Uses the full typed JsMacros API, typed events, closures, and dynamic Java interop with cached builds and IDE support.
 
-**[Rust docs](https://jsmacros.com/languages/rust/)** · [Releases](https://github.com/grepsedawk/jsmacros-rust/releases) · [Examples](https://jsmacros.com/guides/examples/) · [API reference](https://jsmacros.com/api/)
+**[jsmacros.com](https://jsmacros.com/)** · **[Rust docs](https://jsmacros.com/languages/rust/)** · [Releases](https://github.com/grepsedawk/jsmacros-rust/releases) · [Examples](https://jsmacros.com/guides/examples/) · [API reference](https://jsmacros.com/api/)
 
 You need [JsMacros 26+](https://modrinth.com/mod/jsmacros-reloaded) 2.5 or newer and [Rust](https://rustup.rs/) 1.80 or newer. Put both mod jars in `mods/` and make sure your Minecraft launcher can find `rustc` on its `PATH`. If you want Cargo package projects, keep `cargo` on `PATH` too.
 
